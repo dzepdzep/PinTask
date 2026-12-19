@@ -177,6 +177,9 @@ public final class TaskStore extends SQLiteOpenHelper {
                 if(existing.moveToFirst())throw new IllegalArgumentException("This reminder was already imported");
             }
             Task item=add(title,PRIORITY_NORMAL,dueAt,REPEAT_NEVER,early);
+            // Shared reminders are personal, even if a work/job group was
+            // selected in PinTask when the invitation was accepted.
+            item=setGroup(item.id,"");
             item=setCategory(item.id,category);
             ContentValues record=new ContentValues();
             record.put("share_id",shareId);record.put("task_id",item.id);
