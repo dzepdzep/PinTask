@@ -126,8 +126,10 @@ public final class TaskStore extends SQLiteOpenHelper {
         if(raw==null)return "";
         String name=raw.trim();
         if(name.isEmpty())return "";
-        if(name.length()>32 || name.matches("(?s).*\\\\p{Cntrl}.*"))
-            throw new IllegalArgumentException("Category names must be 1–32 readable characters");
+        if(name.length()>32)throw new IllegalArgumentException("Category names must be 1–32 characters");
+        for(int i=0;i<name.length();i++)
+            if(Character.isISOControl(name.charAt(i)))
+                throw new IllegalArgumentException("Category cannot contain control characters");
         return name;
     }
 
