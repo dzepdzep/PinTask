@@ -24,7 +24,7 @@ public final class TaskStore extends SQLiteOpenHelper {
     private final Context context;
 
     public TaskStore(Context context) {
-        super(context.getApplicationContext(), "pintask.db", null, 9);
+        super(context.getApplicationContext(), "pintask.db", null, 10);
         this.context=context.getApplicationContext();
     }
 
@@ -47,10 +47,13 @@ public final class TaskStore extends SQLiteOpenHelper {
                 "task_group TEXT NOT NULL DEFAULT ''," +
                 "notes TEXT NOT NULL DEFAULT '', checklist TEXT NOT NULL DEFAULT '[]'," +
                 "paused INTEGER NOT NULL DEFAULT 0, repeat_after INTEGER NOT NULL DEFAULT 0, repeat_anchor INTEGER NOT NULL DEFAULT 0," +
-                "auto_repeat INTEGER NOT NULL DEFAULT 0, routine_root INTEGER NOT NULL DEFAULT 0)");
+                "auto_repeat INTEGER NOT NULL DEFAULT 0, routine_root INTEGER NOT NULL DEFAULT 0," +
+                "task_category TEXT NOT NULL DEFAULT '')");
         ShiftRepository.createTables(db);
         createFavorites(db);
         createBundles(db);
+        createCategories(db);
+        createSharedImports(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
@@ -90,6 +93,11 @@ public final class TaskStore extends SQLiteOpenHelper {
             ensureTaskColumn(db,"auto_repeat","INTEGER NOT NULL DEFAULT 0");
             ensureTaskColumn(db,"routine_root","INTEGER NOT NULL DEFAULT 0");
         }
+        if(oldVersion<10){
+            ensureTaskColumn(db,"task_category","TEXT NOT NULL DEFAULT ''");
+            createCategories(db);
+            createSharedImports(db);
+        }
     }
 
     private static void ensureTaskColumn(SQLiteDatabase db,String name,String type) {
@@ -97,6 +105,83 @@ public final class TaskStore extends SQLiteOpenHelper {
             while(c.moveToNext())if(name.equals(c.getString(1)))return;
         }
         db.execSQL("ALTER TABLE tasks ADD COLUMN "+name+" "+type);
+    }
+
+    private static void createCategories(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS categories ("+
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE)");
+        for(String name:new String[]{"Family","Shopping","Home","Work"}){
+            ContentValues row=new ContentValues();row.put("name",name);
+            db.insertWithOnConflict("categories",null,row,SQLiteDatabase.CONFLICT_IGNORE);
+        }
+    }
+
+    private static void createSharedImports(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS imported_shares ("+
+                "share_id TEXT PRIMARY KEY NOT NULL, task_id INTEGER NOT NULL)");
+    }
+
+    /** Category names stay separate from job/patient groups. Blank means uncategorized. */
+    static String cleanCategory(String raw){
+        if(raw==null)return "";
+        String name=raw.trim();
+        if(name.isEmpty())return "";
+        if(name.length()>32 || name.matches("(?s).*\\\\p{Cntrl}.*"))
+            throw new IllegalArgumentException("Category names must be 1–32 readable characters");
+        return name;
+    }
+
+    public synchronized List<String> categories(){
+        List<String> result=new ArrayList<>();
+        try(Cursor cursor=getReadableDatabase().rawQuery(
+                "SELECT name FROM categories ORDER BY "+
+                "CASE name WHEN 'Family' THEN 0 WHEN 'Shopping' THEN 1 "+
+                "WHEN 'Home' THEN 2 WHEN 'Work' THEN 3 ELSE 4 END, name COLLATE NOCASE",null)){
+            while(cursor.moveToNext())result.add(cursor.getString(0));
+        }
+        return result;
+    }
+
+    public synchronized String createCategory(String name){
+        String cleaned=cleanCategory(name);
+        if(cleaned.isEmpty())throw new IllegalArgumentException("Enter a category name");
+        ContentValues values=new ContentValues();values.put("name",cleaned);
+        getWritableDatabase().insertWithOnConflict("categories",null,values,SQLiteDatabase.CONFLICT_IGNORE);
+        return cleaned;
+    }
+
+    public synchronized Task setCategory(long id,String name){
+        String cleaned=cleanCategory(name);
+        Task task=find(id);
+        if(task==null)throw new IllegalArgumentException("Task not found");
+        if(!cleaned.isEmpty())createCategory(cleaned);
+        ContentValues values=new ContentValues();values.put("task_category",cleaned);
+        getWritableDatabase().update("tasks",values,"_id=?",new String[]{Long.toString(id)});
+        return find(id);
+    }
+
+    /** Only explicit recipient confirmation inserts a shared task; identical
+     * invitation IDs cannot accidentally create multiple copies. */
+    public synchronized Task importShared(String shareId,String title,long dueAt,int early,String category){
+        if(shareId==null || !shareId.matches("[0-9a-fA-F-]{36}"))
+            throw new IllegalArgumentException("Invalid invitation");
+        if(dueAt<=System.currentTimeMillis() || early<0 || early>1440 ||
+                dueAt-early*60_000L<=System.currentTimeMillis())
+            throw new IllegalArgumentException("This shared reminder has passed");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            try(Cursor existing=db.rawQuery("SELECT task_id FROM imported_shares WHERE share_id=?",
+                    new String[]{shareId})){
+                if(existing.moveToFirst())throw new IllegalArgumentException("This reminder was already imported");
+            }
+            Task item=add(title,PRIORITY_NORMAL,dueAt,REPEAT_NEVER,early);
+            item=setCategory(item.id,category);
+            ContentValues record=new ContentValues();
+            record.put("share_id",shareId);record.put("task_id",item.id);
+            db.insertOrThrow("imported_shares",null,record);
+            db.setTransactionSuccessful();
+            return item;
+        }finally{db.endTransaction();}
     }
 
     static void createBundles(SQLiteDatabase db) {
@@ -197,6 +282,7 @@ public final class TaskStore extends SQLiteOpenHelper {
             values.put("auto_repeat",1);
             values.put("routine_root",previous.routineRoot>0?previous.routineRoot:previous.id);
             values.put("task_group",previous.group);
+            values.put("task_category",previous.category);
             values.put("notes",previous.notes);
             values.put("checklist",TaskDetails.reset(previous.checklist));
             db.update("tasks",values,"_id=?",new String[]{""+newId});
@@ -251,6 +337,7 @@ public final class TaskStore extends SQLiteOpenHelper {
         if (dueAt > 0 && dueAt <= System.currentTimeMillis())
             throw new IllegalArgumentException("Choose a future time");
         Task copy=setGroup(add(original.title, original.priority, dueAt, recurrence, early).id,original.group);
+        copy=setCategory(copy.id,original.category);
         return saveDetails(copy.id,original.notes,TaskDetails.reset(original.checklist),recurrence!=0 && original.repeatAfter);
     }
 
@@ -612,6 +699,7 @@ public final class TaskStore extends SQLiteOpenHelper {
         task.autoRepeat=cursor.getInt(cursor.getColumnIndexOrThrow("auto_repeat"))!=0;
         task.routineRoot=cursor.getLong(cursor.getColumnIndexOrThrow("routine_root"));
         task.group=cursor.getString(cursor.getColumnIndexOrThrow("task_group"));
+        task.category=cursor.getString(cursor.getColumnIndexOrThrow("task_category"));
         task.snoozedUntil = cursor.getLong(cursor.getColumnIndexOrThrow("snoozed_until"));
         return task;
     }
@@ -631,7 +719,7 @@ public final class TaskStore extends SQLiteOpenHelper {
         public final long shiftRunId;
         public final String shiftLabel;
         public long snoozedUntil,repeatAnchor,routineRoot;
-        public String group="";
+        public String group="",category="";
         public String notes="", checklist="[]";
         public boolean paused, repeatAfter, autoRepeat;
 
