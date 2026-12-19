@@ -107,7 +107,7 @@ public final class TaskStore extends SQLiteOpenHelper {
         db.execSQL("ALTER TABLE tasks ADD COLUMN "+name+" "+type);
     }
 
-    private static void createCategories(SQLiteDatabase db){
+    static void createCategories(SQLiteDatabase db){
         db.execSQL("CREATE TABLE IF NOT EXISTS categories ("+
                 "_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE)");
         for(String name:new String[]{"Family","Shopping","Home","Work"}){
