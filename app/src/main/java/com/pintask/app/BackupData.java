@@ -119,6 +119,9 @@ final class BackupData {
         db.beginTransaction();
         try {
             for(String table:TABLES) db.delete(table,null,null);
+            // Imported invitation IDs refer to the replaced tasks, not to
+            // restored tasks. Remove stale dedup records during full restore.
+            db.delete("imported_shares",null,null);
             for(int i=0;i<TABLES.length;i++) for(ContentValues row:data.get(i)) db.insertOrThrow(TABLES[i],null,row);
             TaskStore.createCategories(db);
             rejectRows(db,"SELECT s._id FROM shift_steps s LEFT JOIN shift_templates t ON s.template_id=t._id WHERE t._id IS NULL OR s.first_min>=t.duration_min");
