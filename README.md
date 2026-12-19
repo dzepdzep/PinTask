@@ -7,6 +7,8 @@ A small Android task and shift planner that keeps unfinished tasks visible and r
 ## What it does
 
 - **Tasks:** simple Quick Add **Now / In… / Tomorrow / Pick date & time**, optional **Remind me 5–60 minutes earlier or custom**, and a preview of **Task due** and **Alarm rings** before saving. Also priorities, checklists, notes, search, favorites, repeats, Done, Undo and Snooze.
+- **Categories:** Family, Shopping, Home, Work, and your own categories; assign them when adding a task or from ⋮, then filter the Tasks list.
+- **Share a reminder:** From a timed, one-off personal task choose **⋮ → Share reminder with someone** and send the invitation via WhatsApp or another app. On the other Android phone, copy the complete message and choose **More → Import shared reminder** (or share the text into PinTask). After confirmation, both phones schedule the same local alarm. **This is a one-time copy, not account sync:** Done, Snooze, edits and new tasks do not automatically sync; real cross-device synchronization requires an online service and authenticated accounts.
 - **Reminders:** exact alarms where Android permits, optional alarm ringtone, early alerts, and a status icon that appears when a timed task needs attention.
 - **Voice (English / Deutsch / Hrvatski):** say a task naturally, then **review and correct** the task, date, time and early warning before saving.
 - **Home-screen widgets:** a compact Quick Add + Voice widget and a task list with Done. The mic and text shortcuts open a small popup, not the full app.

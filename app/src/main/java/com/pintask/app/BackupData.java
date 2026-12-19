@@ -13,8 +13,8 @@ import java.util.Set;
 
 /** Portable, versioned data only; imported files never supply SQL or filesystem paths. */
 final class BackupData {
-    static final String[] TABLES = {"tasks","shift_templates","shift_steps","shift_runs","favorites","bundles"};
-    static final Set<String> TEXT = new HashSet<>(Arrays.asList("title","name","label","shift_label","task_group","notes","checklist","payload"));
+    static final String[] TABLES = {"tasks","shift_templates","shift_steps","shift_runs","favorites","bundles","categories"};
+    static final Set<String> TEXT = new HashSet<>(Arrays.asList("title","name","label","shift_label","task_group","task_category","notes","checklist","payload"));
     static String export(TaskStore store) throws Exception {
         SQLiteDatabase db=store.getReadableDatabase(); db.beginTransaction();
         try {
@@ -40,6 +40,7 @@ final class BackupData {
         if(!"PinTask".equals(root.getString("format")) || root.getInt("version")!=1)
             throw new IllegalArgumentException("Unsupported backup format");
         if(!root.has("bundles"))root.put("bundles",new JSONArray());
+        if(!root.has("categories"))root.put("categories",new JSONArray());
         int total=0;
         for(String table:TABLES) total+=root.getJSONArray(table).length();
         if(total>100_000) throw new IllegalArgumentException("Backup has too many records");
@@ -66,17 +67,20 @@ final class BackupData {
                     if(!row.has("paused"))row.put("paused",0);if(!row.has("repeat_after"))row.put("repeat_after",0);if(!row.has("repeat_anchor"))row.put("repeat_anchor",0);
                     if(!row.has("auto_repeat"))row.put("auto_repeat",0);
                     if(!row.has("routine_root"))row.put("routine_root",0);
+                    if(!row.has("task_category"))row.put("task_category","");
                 }
                 if(row.length()!=columns.size()) throw new IllegalArgumentException("Unexpected fields in "+table);
                 ContentValues values=new ContentValues();
                 for(String column:columns) {
                     Object value=row.get(column);
                     if(TEXT.contains(column)) {
-                        if(!(value instanceof String) || ((String)value).length()>(column.equals("payload")?250000:column.equals("checklist")?20000:column.equals("notes")?4000:160))
+                        if(!(value instanceof String) || ((String)value).length()>(column.equals("payload")?250000:column.equals("checklist")?20000:column.equals("notes")?4000:column.equals("task_category")?32:column.equals("name")&&table.equals("categories")?32:160))
                             throw new IllegalArgumentException("Invalid text in backup");
-                        if(!column.equals("shift_label") && !column.equals("task_group") && !column.equals("notes") && ((String)value).trim().isEmpty())
+                        if(!column.equals("shift_label") && !column.equals("task_group") && !column.equals("task_category") && !column.equals("notes") && ((String)value).trim().isEmpty())
                             throw new IllegalArgumentException("Empty task or shift name");
                         if(column.equals("task_group") && ((String)value).length()>80) throw new IllegalArgumentException("Group name is too long");
+                        if(column.equals("task_category") || (table.equals("categories") && column.equals("name")))
+                            TaskStore.cleanCategory((String)value);
                         values.put(column,(String)value);
                     } else {
                         if(!(value instanceof Integer) && !(value instanceof Long)) throw new IllegalArgumentException("Invalid number in backup");
@@ -115,7 +119,11 @@ final class BackupData {
         db.beginTransaction();
         try {
             for(String table:TABLES) db.delete(table,null,null);
+            // Imported invitation IDs refer to the replaced tasks, not to
+            // restored tasks. Remove stale dedup records during full restore.
+            db.delete("imported_shares",null,null);
             for(int i=0;i<TABLES.length;i++) for(ContentValues row:data.get(i)) db.insertOrThrow(TABLES[i],null,row);
+            TaskStore.createCategories(db);
             rejectRows(db,"SELECT s._id FROM shift_steps s LEFT JOIN shift_templates t ON s.template_id=t._id WHERE t._id IS NULL OR s.first_min>=t.duration_min");
             rejectRows(db,"SELECT r._id FROM shift_runs r LEFT JOIN shift_templates t ON r.template_id=t._id WHERE (r.template_id<>0 AND t._id IS NULL) OR r.ends_at<=r.started_at");
             rejectRows(db,"SELECT a._id FROM tasks a LEFT JOIN shift_runs r ON a.shift_run_id=r._id WHERE a.shift_run_id>0 AND r._id IS NULL");

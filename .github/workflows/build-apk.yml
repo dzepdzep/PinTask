@@ -90,6 +90,6 @@ jobs:
           gh release create "$TAG" "PinTask-${RELEASE_VERSION}.apk" SHA256SUMS \
             --target "$GITHUB_SHA" \
             --title "PinTask ${RELEASE_VERSION}" \
-            --notes "Signed installable APK. Install over your existing PinTask; do not uninstall or local data will be erased. Automated tests and APK signature verification passed. Includes compact Quick Add + Voice home widget with EN/DE/HR selection, conversational relative-day and early-warning reminders (including speech-to-text 'into days' correction), stopwatch-style time entry, conditional task icon, and optional alarm ringtone with Done/Snooze/Stop sound controls. Android/OEM speech recognition and alarms still require on-device verification; use a backup Clock alarm for important reminders." \
+            --notes "Signed PinTask APK. Install over your current version without uninstalling; back up local data for safety. This version adds personal task categories and explicit share/import of one-time timed reminders. The recipient must accept the message in their own PinTask, after which each phone schedules the same alarm independently. This is NOT automatic account sync: changes, Done and Snooze do not propagate between devices. The app still has Quick Add, EN/DE/HR voice, early alerts and optional alarm ringtone. Android/OEM alarm behavior should be tested on-device; keep a backup clock alarm for critical reminders." \
             --latest \
             --generate-notes
