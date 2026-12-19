@@ -31,6 +31,8 @@ public final class ShiftActivity extends Activity {
     private LocalDate date=LocalDate.now(),editorDate=LocalDate.now();
     private long taskRun=0,detailRun=0;
     private String draft="",quickDraft="",editorGroup="";
+    private String quickCategory="",visibleCategory="";
+    private static final String UNCATEGORIZED_FILTER="__no_category__";
     private int minute=-1,reminder=0,repeat=0;
     // 7 = custom minutes; legacy preset positions 0..6 are preserved for guides.
     private int customAdvanceMinutes=15;
@@ -47,7 +49,7 @@ public final class ShiftActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);repository=new ShiftRepository(this);tour=new ShiftGuide(this);startupAccess=new StartupAccess(this);
-        if(state!=null){screen=state.getInt("screen");subpage=state.getInt("subpage");date=LocalDate.parse(state.getString("date"));editorDate=LocalDate.parse(state.getString("editorDate",LocalDate.now().toString()));taskRun=state.getLong("run");detailRun=state.getLong("detailRun");draft=state.getString("draft","");quickDraft=state.getString("quickDraft","");editorGroup=state.getString("editorGroup","");minute=state.getInt("minute",-1);quickDelaySeconds=state.getInt("quickDelaySeconds",0);quickDueAtMillis=state.getLong("quickDueAtMillis",0);quickAdvanceMinutes=state.getInt("quickAdvanceMinutes",0);editorDelaySeconds=state.getInt("editorDelaySeconds",-1);reminder=state.getInt("reminder");customAdvanceMinutes=state.getInt("customAdvanceMinutes",15);repeat=state.getInt("repeat");moreOptions=state.getBoolean("moreOptions");workEditor=state.getBoolean("workEditor");}
+        if(state!=null){screen=state.getInt("screen");subpage=state.getInt("subpage");date=LocalDate.parse(state.getString("date"));editorDate=LocalDate.parse(state.getString("editorDate",LocalDate.now().toString()));taskRun=state.getLong("run");detailRun=state.getLong("detailRun");draft=state.getString("draft","");quickDraft=state.getString("quickDraft","");quickCategory=state.getString("quickCategory","");visibleCategory=state.getString("visibleCategory","");editorGroup=state.getString("editorGroup","");minute=state.getInt("minute",-1);quickDelaySeconds=state.getInt("quickDelaySeconds",0);quickDueAtMillis=state.getLong("quickDueAtMillis",0);quickAdvanceMinutes=state.getInt("quickAdvanceMinutes",0);editorDelaySeconds=state.getInt("editorDelaySeconds",-1);reminder=state.getInt("reminder");customAdvanceMinutes=state.getInt("customAdvanceMinutes",15);repeat=state.getInt("repeat");moreOptions=state.getBoolean("moreOptions");workEditor=state.getBoolean("workEditor");}
         if(state!=null){copyingDay=state.getBoolean("copyingDay");planTemplateId=state.getLong("planTemplateId",0);ArrayList<String> saved=state.getStringArrayList("planDates");if(saved!=null)for(String d:saved)planDates.add(LocalDate.parse(d));}
         if(state!=null)tour.restore(state.getBoolean("interactiveTour",false),state.getInt("tourStage",0));
         if(state==null)routeIntent(getIntent());render();
@@ -84,13 +86,34 @@ public final class ShiftActivity extends Activity {
         if(incoming!=null) {
             String source=incoming.toString();
             if(source.length()>5000)source=source.substring(0,5000);
-            MessageTaskDialog.editMessage(this,source,()->{quickDraft="";render();});
+            if(TaskShare.hasInvitation(source))TaskShare.review(this,source,this::render);
+            else MessageTaskDialog.editMessage(this,source,()->{quickDraft="";render();});
             // SingleTop may be reused; do not re-import the same payload on next launch.
             intent.setAction(null);
         }
     }
 
     /** Reads clipboard only after the user taps Paste message; never polls it. */
+    private void importSharedReminder(){
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)
+                getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        String content="";
+        if(clipboard!=null&&clipboard.hasPrimaryClip()){
+            android.content.ClipData clip=clipboard.getPrimaryClip();
+            if(clip!=null&&clip.getItemCount()>0&&clip.getItemAt(0).getText()!=null)
+                content=clip.getItemAt(0).getText().toString();
+        }
+        final EditText input=new EditText(this);
+        input.setHint("Paste a PinTask invitation message");
+        input.setText(content);
+        input.setMinLines(2);input.setMaxLines(5);
+        new AlertDialog.Builder(this).setTitle("Import shared reminder")
+                .setMessage("Copy the whole message from WhatsApp or another app. Review the date and alarm before accepting.")
+                .setView(input).setNegativeButton("Cancel",null)
+                .setPositiveButton("Review",(d,w)->TaskShare.review(this,
+                        input.getText().toString(),this::render)).show();
+    }
+
     private void pasteMessageTask(){
         String text="";
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)
@@ -127,7 +150,7 @@ public final class ShiftActivity extends Activity {
             render();
         });
     }
-    @Override protected void onSaveInstanceState(Bundle state){remember();state.putBoolean("copyingDay",copyingDay);state.putLong("planTemplateId",planTemplateId);ArrayList<String> savedDates=new ArrayList<>();for(LocalDate d:planDates)savedDates.add(d.toString());state.putStringArrayList("planDates",savedDates);state.putInt("screen",screen);state.putInt("subpage",subpage);state.putString("date",date.toString());state.putString("editorDate",editorDate.toString());state.putLong("run",taskRun);state.putLong("detailRun",detailRun);state.putString("draft",draft);state.putString("quickDraft",quickDraft);state.putString("editorGroup",editorGroup);state.putInt("minute",minute);state.putInt("quickDelaySeconds",quickDelaySeconds);state.putLong("quickDueAtMillis",quickDueAtMillis);state.putInt("quickAdvanceMinutes",quickAdvanceMinutes);state.putInt("editorDelaySeconds",editorDelaySeconds);state.putInt("reminder",reminder);state.putInt("customAdvanceMinutes",customAdvanceMinutes);state.putInt("repeat",repeat);state.putBoolean("moreOptions",moreOptions);state.putBoolean("workEditor",workEditor);
+    @Override protected void onSaveInstanceState(Bundle state){remember();state.putBoolean("copyingDay",copyingDay);state.putLong("planTemplateId",planTemplateId);ArrayList<String> savedDates=new ArrayList<>();for(LocalDate d:planDates)savedDates.add(d.toString());state.putStringArrayList("planDates",savedDates);state.putInt("screen",screen);state.putInt("subpage",subpage);state.putString("date",date.toString());state.putString("editorDate",editorDate.toString());state.putLong("run",taskRun);state.putLong("detailRun",detailRun);state.putString("draft",draft);state.putString("quickDraft",quickDraft);state.putString("quickCategory",quickCategory);state.putString("visibleCategory",visibleCategory);state.putString("editorGroup",editorGroup);state.putInt("minute",minute);state.putInt("quickDelaySeconds",quickDelaySeconds);state.putLong("quickDueAtMillis",quickDueAtMillis);state.putInt("quickAdvanceMinutes",quickAdvanceMinutes);state.putInt("editorDelaySeconds",editorDelaySeconds);state.putInt("reminder",reminder);state.putInt("customAdvanceMinutes",customAdvanceMinutes);state.putInt("repeat",repeat);state.putBoolean("moreOptions",moreOptions);state.putBoolean("workEditor",workEditor);
         state.putBoolean("interactiveTour",tour!=null&&tour.active());
         state.putInt("tourStage",tour==null?0:tour.stage());
         super.onSaveInstanceState(state);}
@@ -184,11 +207,37 @@ public final class ShiftActivity extends Activity {
         }else{
             text("Add now · No timed alarm",13);
         }
+        action("Category: "+TaskCategoryPicker.label(quickCategory)+"  ▾",()->{
+            remember();
+            TaskCategoryPicker.choose(this,category->{quickCategory=category;render();});
+        });
         action("Regular task · Daily / hourly  ▾",()->{remember();RoutineDialog.show(this,quickDraft,()->{quickDraft="";hideKeyboard();render();});});
         link("Add with time or repeat",()->{remember();if(!quickDraft.isEmpty()){draft=quickDraft;quickDraft="";quickEntry.setText("");}openEditor(false,0);});
         link("Paste message → task",this::pasteMessageTask);
-        try(TaskStore store=new TaskStore(this)){List<TaskStore.Task> tasks=TaskSections.personal(store.activeAll());if(tasks.isEmpty())empty("A little space to breathe","Add your first task above.");else{section(tasks.size()+" to do");showTasks(tasks);}}
+        action("Show: "+(visibleCategory.isEmpty()?"All categories":
+                UNCATEGORIZED_FILTER.equals(visibleCategory)?"Uncategorized":visibleCategory)+"  ▾",
+                this::chooseCategoryFilter);
+        try(TaskStore store=new TaskStore(this)){
+            List<TaskStore.Task> tasks=TaskSections.personal(store.activeAll());
+            if(!visibleCategory.isEmpty())tasks.removeIf(task->
+                    UNCATEGORIZED_FILTER.equals(visibleCategory)?
+                    !task.category.isEmpty():!task.category.equalsIgnoreCase(visibleCategory));
+            if(tasks.isEmpty())empty("No tasks in this category","Change Show or add a new task.");
+            else{section(tasks.size()+" to do");showTasks(tasks);}
+        }
     }
+    private void chooseCategoryFilter(){
+        remember();
+        List<String> names=new ArrayList<>();
+        names.add("All categories");names.add("Uncategorized");
+        try(TaskStore store=new TaskStore(this)){names.addAll(store.categories());}
+        new AlertDialog.Builder(this).setTitle("Show tasks from")
+                .setItems(names.toArray(new String[0]),(d,index)->{
+                    visibleCategory=index==0?"":index==1?UNCATEGORIZED_FILTER:names.get(index);
+                    render();
+                }).setNegativeButton("Cancel",null).show();
+    }
+
     /** One tap on the mic, then one tap on EN/DE/HR starts recording immediately. */
     private void chooseVoiceLanguage(){
         int selected=VoiceLanguages.selection(this);
@@ -333,7 +382,10 @@ public final class ShiftActivity extends Activity {
         boolean delayed=target>0;
         TaskStore.Task task;
         if(!delayed) {
-            try(TaskStore store=new TaskStore(this)){task=TaskSections.addPersonal(store,title);}
+            try(TaskStore store=new TaskStore(this)){
+                task=TaskSections.addPersonal(store,title);
+                if(!quickCategory.isEmpty())task=store.setCategory(task.id,quickCategory);
+            }
             TaskNotifications.show(this,task);
         } else {
             try(TaskStore store=new TaskStore(this)){
@@ -341,6 +393,7 @@ public final class ShiftActivity extends Activity {
                 try{
                     task=store.add(title,1,target,TaskStore.REPEAT_NEVER,quickAdvanceMinutes);
                     task=store.setGroup(task.id,"");
+                    if(!quickCategory.isEmpty())task=store.setCategory(task.id,quickCategory);
                     db.setTransactionSuccessful();
                 }finally{db.endTransaction();}
             }
@@ -420,6 +473,7 @@ public final class ShiftActivity extends Activity {
         heading("More","Extra tools, whenever you need them");
         section("ORGANIZE");tool("Task library & search","Find tasks across every group",()->startActivity(new Intent(this,MainActivity.class).putExtra("search_all",true)));
         tool("Completed tasks","Your finished task history",()->{screen=HISTORY;render();});tool("Task bundles","Reuse a set of tasks",()->TaskBundles.show(this,this::render));
+        tool("Import shared reminder","Paste a PinTask invitation from another phone",this::importSharedReminder);
         section("WORK SETUP");
         tool("Create custom shift","Choose your own name and working hours",()->createCustomShift(false));
         tool("Interactive shift guide","Follow highlighted buttons through a real shift setup",this::tourStart);
@@ -815,7 +869,9 @@ public final class ShiftActivity extends Activity {
             TextView title=new TextView(this);title.setText(task.title);title.setTextColor(FG);title.setTextSize(17);detail.addView(title);title.setOnClickListener(v->TaskDetails.open(this,task,this::render));
             ShiftRepository.Run linked=task.shiftRunId>0?repository.findRun(task.shiftRunId):null;
             String shiftInfo=linked==null?"":linked.label+" · "+dateOf(linked.startsAt).format(DateTimeFormatter.ofPattern("d MMM"))+" · ";
-            String meta=shiftInfo+(task.dueAt==0?"":dueLabel(task.dueAt)+" · ")+(task.group.isEmpty()?"":task.group+" · ")+TaskDetails.summary(task);
+            String meta=shiftInfo+(task.dueAt==0?"":dueLabel(task.dueAt)+" · ")+
+                    (task.category.isEmpty()?"":task.category+" · ")+
+                    (task.group.isEmpty()?"":task.group+" · ")+TaskDetails.summary(task);
             if(!meta.isEmpty()){TextView time=new TextView(this);time.setText(meta.replaceAll(" · $",""));time.setTextColor(Color.LTGRAY);time.setTextSize(12);detail.addView(time);}
             row.addView(detail,new LinearLayout.LayoutParams(0,-2,1));row.addView(TaskCards.overflow(this,task,this::render));
             done.setOnCheckedChangeListener((v,checked)->{if(!checked)return;boolean completed;
