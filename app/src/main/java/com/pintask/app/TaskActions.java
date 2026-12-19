@@ -60,6 +60,14 @@ final class TaskActions {
                     .setItems(new String[]{"Low", "Normal", "High"}, (d, which) ->
                             change(activity, refresh, store -> store.changePriority(task.id, which))).show());
         }
+        if(task.shiftRunId==0) {
+            item(menu,"Category: "+TaskCategoryPicker.label(task.category)+"…",()->
+                    TaskCategoryPicker.choose(activity,name->change(activity,refresh,
+                            store->store.setCategory(task.id,name))));
+            if(!task.done && task.dueAt>System.currentTimeMillis() &&
+                    task.notifyBeforeMinutes>=0 && task.recurrence==0)
+                item(menu,"Share reminder with someone…",()->TaskShare.send(activity,task));
+        }
         item(menu, "Rename…", () -> {
             EditText input = new EditText(activity);
             input.setSingleLine(true);
