@@ -72,11 +72,13 @@ public class SharedReminderCategoriesTest {
         assertEquals("Family",received.category);
         assertEquals(invite.id,received.id);
         int before=store.activeAll().size();
+        TaskGroups.select(context,"Clinic"); // recipient happens to have work selected
         TaskStore.Task copy=store.importShared(received.id,received.title,
                 received.dueAt,received.before,received.category);
         assertEquals(before+1,store.activeAll().size());
         assertEquals(source.notificationAt(),copy.notificationAt());
         assertEquals("Family",copy.category);
+        assertEquals("Imported reminder must be personal","",copy.group);
         assertNotEquals("Import must be an independent task",source.id,copy.id);
         assertThrows(IllegalArgumentException.class,()->store.importShared(received.id,
                 received.title,received.dueAt,received.before,received.category));
