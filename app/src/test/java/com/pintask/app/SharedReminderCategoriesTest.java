@@ -103,7 +103,9 @@ public class SharedReminderCategoriesTest {
                     .filter(t->t.id!=task.id).findFirst().orElseThrow();
             assertEquals(task.notificationAt(),imported.notificationAt());
             assertEquals(15,imported.notifyBeforeMinutes);
-            assertEquals(1,Shadows.shadowOf(context.getSystemService(AlarmManager.class))
+            // ShiftActivity.onResume also schedules the source task, so both
+            // independently owned reminders should have their own alarm.
+            assertEquals(2,Shadows.shadowOf(context.getSystemService(AlarmManager.class))
                     .getScheduledAlarms().size());
             TaskShare.review(controller.get(),payload,()->{});
             ShadowAlertDialog.getLatestAlertDialog()
